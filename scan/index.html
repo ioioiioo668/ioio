@@ -191,6 +191,7 @@ dialog.sheet h2{font-size:20px;margin-bottom:14px}
 function core(){
   // 取 RGB 最小值：白紙三色都高，有顏色的桌面至少一色偏低，紙和桌面的差距最大
   function gray(d,w,h){const g=new Uint8Array(w*h);for(let i=0,j=0;i<g.length;i++,j+=4){const r=d[j],a=d[j+1],b=d[j+2];g[i]=r<a?(r<b?r:b):(a<b?a:b);}return g;}
+  function plane(d,w,h,c){if(c===3)return gray(d,w,h);const g=new Uint8Array(w*h);for(let i=0,j=c;i<g.length;i++,j+=4)g[i]=d[j];return g;}
   function blur(g,w,h){ // 兩次 3x3
     let s=g;for(let k=0;k<2;k++){const t=new Uint8Array(w*h),o=new Uint8Array(w*h);
       for(let y=0;y<h;y++)for(let x=0,i=y*w;x<w;x++,i++)t[i]=(s[x?i-1:i]+2*s[i]+s[x<w-1?i+1:i]+2)>>2;
@@ -206,10 +207,12 @@ function core(){
   function meet(a,b){const D=a.c*b.s-a.s*b.c;if(Math.abs(D)<1e-6)return null;return[(a.r*b.s-b.r*a.s)/D,(a.c*b.r-b.c*a.r)/D];}
 
   function detect(d,w,h){
-    const g=blur(gray(d,w,h),w,h),N=w*h,gx=new Int16Array(N),gy=new Int16Array(N),mg=new Uint16Array(N),hist=new Uint32Array(1500);
-    for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
-      const a=g[i-w-1],b=g[i-w],c=g[i-w+1],e=g[i-1],f=g[i+1],p=g[i+w-1],q=g[i+w],r=g[i+w+1];
-      const X=c+2*f+r-a-2*e-p,Y=p+2*q+r-a-2*b-c;gx[i]=X;gy[i]=Y;const m=Math.sqrt(X*X+Y*Y)|0;mg[i]=m;hist[m]++;}
+    // 紅、綠、藍分開看，每一點取變化最大的顏色：彩色紙和照片也找得到邊
+    const G=[0,1,2,3].map(c=>blur(plane(d,w,h,c),w,h)),N=w*h,gx=new Int16Array(N),gy=new Int16Array(N),mg=new Uint16Array(N),hist=new Uint32Array(1500);
+    for(let c=0;c<3;c++){const g=G[c];for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+      const a=g[i-w-1],b=g[i-w],cc=g[i-w+1],e=g[i-1],f=g[i+1],p=g[i+w-1],q=g[i+w],r=g[i+w+1];
+      const X=cc+2*f+r-a-2*e-p,Y=p+2*q+r-a-2*b-cc,m=Math.sqrt(X*X+Y*Y)|0;if(m>mg[i]){gx[i]=X;gy[i]=Y;mg[i]=m;}}}
+    for(let i=0;i<N;i++)hist[mg[i]]++;hist[0]=0;
     let acc=0,th=1499;while(th>0&&acc<N*.14)acc+=hist[th--];th=Math.max(14,Math.min(th,90));
     // 霍夫轉換找直線（只往梯度方向投票）
     const T=180,R=Math.ceil(Math.hypot(w,h)),W=2*R+1,A=new Float32Array(T*W),C=new Float32Array(T),S=new Float32Array(T);
@@ -224,8 +227,8 @@ function core(){
       for(let k=-3;k<=3;k++){let t=((t0+k)%T+T)%T;A[t*W+Math.round(x*C[t]+y*S[t])+R]+=v*(k<-1||k>1?.6:1);}
     }
     const L=[],minV=Math.min(w,h)*.16;
-    for(let n=0;n<22;n++){let b=0,bi=-1;for(let i=0;i<A.length;i++)if(A[i]>b){b=A[i];bi=i;}
-      if(b<minV)break;const t=(bi/W)|0,r=bi%W-R;L.push({t,r,c:C[t],s:S[t],v:b});
+    for(let n=0;n<34;n++){let b=0,bi=-1;for(let i=0;i<A.length;i++)if(A[i]>b){b=A[i];bi=i;}
+      if(b<minV*.7)break;const t=(bi/W)|0,r=bi%W-R;L.push({t,r,c:C[t],s:S[t],v:b});
       for(let k=-7;k<=7;k++){let u=t+k,rr=r;if(u<0){u+=T;rr=-r;}else if(u>=T){u-=T;rr=-r;}
         for(let z=-5;z<=5;z++){const j=rr+z+R;if(j>=0&&j<W)A[u*W+j]=0;}}}
     // 畫面邊界也當候選：文件有一邊超出畫面時仍抓得到
@@ -239,36 +242,38 @@ function core(){
       let mt=a.t;{let q=b.t;if(q-mt>90)q-=T;if(mt-q>90)q+=T;mt=((mt+q)/2+T)%T;}
       P.push([a,b,mt]);}
     const FA=w*h,mx=w*.13,my=h*.13;let best=null;
-    const side=(a,b,ix,iy,e)=>{ // 邊的兩側亮度差，方向一致才算真的紙邊
-      if(e)return[.3,.3];const n=26;let p=0,m=0,ok=0;
+    // 每條邊比較內外兩側：t[0..3] 該顏色內側較亮、t[4..7] 內側較暗、t[8] 任一顏色有差（照片四邊明暗常不一致）
+    const tot=new Float32Array(9),low=new Float32Array(9),cnt=new Float32Array(9);
+    const side=(a,b,ix,iy,e)=>{
+      if(e){cnt.fill(.3);return;}const n=26;cnt.fill(0);let ok=0;
       for(let k=0;k<n;k++){const f=(k+.5)/n,x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f;
         const x1=Math.round(x+ix*3.2),y1=Math.round(y+iy*3.2),x2=Math.round(x-ix*3.2),y2=Math.round(y-iy*3.2);
         if(x1<0||y1<0||x2<0||y2<0||x1>=w||x2>=w||y1>=h||y2>=h)continue;ok++;
-        const z=g[y1*w+x1]-g[y2*w+x2];if(z>7)p++;else if(z<-7)m++;}
-      return ok<n*.4?[.4,.4]:[p/ok,m/ok];};
+        const u=y1*w+x1,v=y2*w+x2;let any=0;for(let c=0;c<4;c++){const z=G[c][u]-G[c][v];if(z>7){cnt[c]++;}else if(z<-7){cnt[c+4]++;}if(z>11||z<-11)any=1;}cnt[8]+=any;}
+      if(ok<n*.4)cnt.fill(.4);else for(let c=0;c<9;c++)cnt[c]/=ok;};
     for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const[a,b,t1]=P[i],[c,e,t2]=P[j];
       let dt=Math.abs(t1-t2);dt=Math.min(dt,T-dt);if(dt<55)continue;if((a.e||b.e)&&(c.e||e.e))continue;
       const q=[meet(a,c),meet(c,b),meet(b,e),meet(e,a)];if(q.some(p=>!p||p[0]<-mx||p[1]<-my||p[0]>w+mx||p[1]>h+my))continue;
       const s0=cross(q[0],q[1],q[2]),sg=Math.sign(s0);if(!sg||Math.sign(cross(q[1],q[2],q[3]))!==sg||Math.sign(cross(q[2],q[3],q[0]))!==sg||Math.sign(cross(q[3],q[0],q[1]))!==sg)continue;
       const ar=area(q)/FA;if(ar<.1||ar>1.12)continue;
       const aw=.6+.4*Math.sqrt(Math.min(1,ar));if(best&&aw*1.0<best.score)continue;
-      const lines=[c,b,e,a];let sp=0,sm=0,np=1,nm=1,bad=false;
+      const lines=[c,b,e,a];let bad=false;tot.fill(0);low.fill(1);
       for(let k=0;k<4;k++){const u=q[k],v=q[(k+1)%4],l=dist(u,v);if(l<Math.min(w,h)*.15){bad=true;break;}
-        const ix=-(v[1]-u[1])/l*sg,iy=(v[0]-u[0])/l*sg,[p,m]=side(u,v,ix,iy,lines[k].e);sp+=p;sm+=m;np=Math.min(np,p);nm=Math.min(nm,m);}
+        const ix=-(v[1]-u[1])/l*sg,iy=(v[0]-u[0])/l*sg;side(u,v,ix,iy,lines[k].e);for(let c=0;c<9;c++){tot[c]+=cnt[c]/4;if(cnt[c]<low[c])low[c]=cnt[c];}}
       if(bad)continue;
-      const A1=np>=.3?sp/4:0,A2=nm>=.3?sm/4*.93:0,f=Math.max(A1,A2);if(f<.7)continue;
-      const sc=f*f*aw;if(!best||sc>best.score)best={q,score:sc,conf:f,pol:A1>=A2?1:-1};}
+      let f=0,ci=0;for(let c=0;c<9;c++){const v=tot[c]*(c<4?1:c<8?.95:.86);if(low[c]>=(c<8?.3:.6)&&v>f){f=v;ci=c;}}if(f<.7)continue;
+      const sc=f*f*aw;if(!best||sc>best.score)best={q,score:sc,conf:f,ch:ci===8?-1:ci%4,pol:ci<4?1:-1};}
     if(!best)return null;best.q=order(best.q);return best;
   }
 
   // 在較高解析度沿四邊重新對準紙緣
-  function refine(d,w,h,q,pol){
-    const g=blur(gray(d,w,h),w,h),r=Math.max(5,Math.round(Math.max(w,h)*.011)),ls=[];
-    const at=(x,y)=>{x=Math.round(x);y=Math.round(y);return x<0||y<0||x>=w||y>=h?-1:g[y*w+x];};
+  function refine(d,w,h,q,pol,ch){
+    const G=(ch<0?[0,1,2]:[ch??3]).map(c=>blur(plane(d,w,h,c),w,h)),r=Math.max(5,Math.round(Math.max(w,h)*.011)),ls=[];
+    const at=(x,y)=>{x=Math.round(x);y=Math.round(y);return x<0||y<0||x>=w||y>=h?-1:y*w+x;};
     for(let k=0;k<4;k++){const a=q[k],b=q[(k+1)%4],l=dist(a,b),ix=-(b[1]-a[1])/l,iy=(b[0]-a[0])/l;let pt=[];
       for(let n=0;n<60;n++){const f=.06+.88*n/59,x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f;let bv=9,bo=null;
         for(let o=-r;o<=r;o++){const i1=at(x+ix*(o+2),y+iy*(o+2)),i2=at(x+ix*(o-2),y+iy*(o-2));if(i1<0||i2<0)continue;
-          const z=(i1-i2)*pol-Math.abs(o)/r*3;if(z>bv){bv=z;bo=o;}}
+          let z=0;if(ch<0)for(const g of G)z=Math.max(z,Math.abs(g[i1]-g[i2]));else z=(G[0][i1]-G[0][i2])*pol;z-=Math.abs(o)/r*3;if(z>bv){bv=z;bo=o;}}
         if(bo!==null)pt.push([x+ix*bo,y+iy*bo]);}
       let ln=null;
       for(let it=0;it<4&&pt.length>=22;it++){let mx=0,my=0;for(const p of pt){mx+=p[0];my+=p[1];}mx/=pt.length;my/=pt.length;
@@ -364,7 +369,7 @@ async function load(blob){const im=new Image(),u=URL.createObjectURL(blob);try{i
 function fit(src,w,h,L){const k=Math.min(1,L/Math.max(w,h)),c=mk(Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))),x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height);free(c);return d;}
 function findQuad(src,w,h){ // 回傳原圖座標
   let a=fit(src,w,h,400),r=C.detect(a.data,a.width,a.height);if(!r)return null;
-  const b=fit(src,w,h,1400),k=b.width/a.width;let q=C.refine(b.data,b.width,b.height,r.q.map(p=>[p[0]*k,p[1]*k]),r.pol);
+  const b=fit(src,w,h,1400),k=b.width/a.width;let q=C.refine(b.data,b.width,b.height,r.q.map(p=>[p[0]*k,p[1]*k]),r.pol,r.ch);
   const z=w/b.width;return q.map(p=>[p[0]*z,p[1]*z]);
 }
 const whole=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
