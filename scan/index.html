@@ -560,7 +560,7 @@ async function shareLine(f){
   if(sharing)return;sharing=true;
   const how='請按「其他 App」，在選單選「列印」，再按預覽畫面的分享圖示，就能選 LINE。';
   try{await navigator.share({files:[f],title:f.name.replace(/\.pdf$/i,'')});
-    ask('LINE 收到 PDF 了嗎？','確認聊天室裡有 PDF，再清掉這裡的內容。',[['收到了，清掉',()=>{wipe();toast('掃描內容都清掉了');},'pri'],['沒收到',()=>ask('換個方式傳到 LINE',how,[['知道了',null,'pri']]),'sec']]);}
+    wipe();toast('已傳到 LINE，掃描內容都清掉了');}
   catch(e){ask(e.name==='AbortError'?'還沒送出，頁面都還在':'傳送失敗，頁面都還在','如果選單裡沒有 LINE，'+how,[['知道了',null,'pri']]);}
   finally{sharing=false;}
 }
