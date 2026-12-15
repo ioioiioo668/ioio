@@ -51,7 +51,7 @@ h1{font-size:22px;margin:0}
 @keyframes sp{to{transform:rotate(1turn)}}
 #out{position:sticky;bottom:0;margin:0 -16px;padding:12px 16px calc(14px + var(--sb));background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 #out .row{display:flex;gap:10px}
-#out .row .btn{flex:1;padding:0 8px}
+#out .row .btn{flex:1;padding:0 4px;font-size:16px}
 .name{display:flex;align-items:center;gap:8px}
 .name label{flex:1;display:flex;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:0 12px;min-width:0}
 .name input{flex:1;min-width:0;width:100%;border:0;background:none;font:inherit;height:44px;outline:none;color:inherit}
@@ -131,7 +131,7 @@ dialog .col{display:grid;gap:10px}
       <label><input id="fname" aria-label="檔名" autocomplete="off" enterkeyhint="done" spellcheck="false"><span>.pdf</span></label>
       <select id="psize" aria-label="頁面大小"><option value="a4">A4</option><option value="fit">原比例</option></select>
     </div>
-    <div class="row"><button class="btn sec" id="save">存到手機</button><button class="btn pri" id="share">傳送</button></div>
+    <div class="row"><button class="btn sec" id="save">存到手機</button><button class="btn pri" id="line">傳到 LINE</button><button class="btn sec" id="share">其他 App</button></div>
     <div id="info" role="status"></div>
   </section>
 </main>
@@ -396,7 +396,7 @@ function draw(){
   if(n){const a=document.createElement('button');a.className='pg add';a.innerHTML='<span class="im"><svg class="i"><path d="M12 5v14M5 12h14"/></svg></span>繼續拍';a.onclick=openCam;G.append(a);
     const f=document.createElement('div');f.className='pg add file';f.innerHTML='<span class="im"><svg class="i"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/></svg></span>從相簿加<input type="file" accept="image/*" multiple aria-label="從相簿加照片">';f.querySelector('input').onchange=pick;G.append(f);}
   const busy=pages.filter(p=>p.busy).length,err=pages.some(p=>p.err),ok=n&&!busy&&!err;
-  $('share').disabled=$('save').disabled=!ok;
+  $('share').disabled=$('save').disabled=$('line').disabled=!ok;
   $('info').textContent=busy?`處理中，還剩 ${busy} 頁`:err?'有頁面處理失敗，請點開刪除後重拍':n?`共 ${n} 頁，約 ${size(pages.reduce((s,p)=>s+p.out.size,0))}`:'';
   drawLast();if(!$('ed').hidden&&!crop)drawEd();
 }
@@ -555,11 +555,22 @@ async function share(f){
   catch(e){if(e.name==='AbortError')toast('沒有送出，頁面還在');else ask('傳送失敗','頁面都還在。可以再試一次，或先存到手機。',[['存到手機',()=>download(f),'pri'],['關閉',null,'sec']]);}
   finally{sharing=false;}
 }
+// iPhone 的分享選單只收到檔案時常常不列出 LINE；多附一段文字（檔名）LINE 才會出現。聊天室會多一則檔名訊息。
+async function shareLine(f){
+  if(sharing)return;sharing=true;
+  const how='請按「其他 App」，在選單選「列印」，再按預覽畫面的分享圖示，就能選 LINE。';
+  try{await navigator.share({files:[f],title:f.name.replace(/\.pdf$/i,'')});
+    ask('LINE 收到 PDF 了嗎？','確認聊天室裡有 PDF，再清掉這裡的內容。',[['收到了，清掉',()=>{wipe();toast('掃描內容都清掉了');},'pri'],['沒收到',()=>ask('換個方式傳到 LINE',how,[['知道了',null,'pri']]),'sec']]);}
+  catch(e){ask(e.name==='AbortError'?'還沒送出，頁面都還在':'傳送失敗，頁面都還在','如果選單裡沒有 LINE，'+how,[['知道了',null,'pri']]);}
+  finally{sharing=false;}
+}
 function download(f){
   const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=f.name;document.body.append(a);a.click();a.remove();
   ask('檔案存好了嗎？','確認手機裡找得到 PDF，再清掉這裡的內容。',[['存好了，清掉',()=>{URL.revokeObjectURL(u);wipe();toast('掃描內容都清掉了');},'pri'],['還沒，先留著',()=>setTimeout(()=>URL.revokeObjectURL(u),30000),'sec']]);
 }
-$('share').onclick=()=>{const f=pdfFile();if(canShare(f))share(f);else ask('這個瀏覽器不能直接傳送','請先存到手機，再從檔案 App 傳出去。',[['存到手機',()=>download(f),'pri'],['取消',null,'sec']]);};
+const noShare=f=> ask('這個瀏覽器不能直接傳送','請先存到手機，再從檔案 App 傳出去。',[['存到手機',()=>download(f),'pri'],['取消',null,'sec']]);
+$('share').onclick=()=>{const f=pdfFile();canShare(f)?share(f):noShare(f);};
+$('line').onclick=()=>{const f=pdfFile();canShare(f)?shareLine(f):noShare(f);};
 $('save').onclick=()=>{const f=pdfFile();if(isIOS&&canShare(f)){toast('請選「儲存到檔案」',null,null,6000);share(f);}else download(f);};
 
 addEventListener('beforeunload',e=>{if(pages.length){e.preventDefault();e.returnValue='';}});
