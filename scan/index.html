@@ -106,7 +106,7 @@ dialog .col{display:grid;gap:10px}
 #toast{position:fixed;left:50%;bottom:calc(210px + var(--sb));transform:translateX(-50%);z-index:30;background:#1d2420;color:#fff;border-radius:14px;padding:10px 16px;font-size:15px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 32px);width:max-content}
 #toast button{color:var(--live);font-weight:600;min-height:32px;white-space:nowrap}
 @media (orientation:landscape) and (max-height:520px){
-  #cam{flex-direction:row}#camBot{display:flex;flex-direction:column;width:210px}#camBar{flex:1}#camTop{flex-direction:column;justify-content:flex-start;padding:12px}
+  #cam{flex-direction:row}#camTop{flex-direction:column;justify-content:flex-start;padding:12px}
   #camBar{grid-template-columns:auto;grid-template-rows:1fr auto 1fr;justify-items:center;padding:14px 18px}#done{justify-self:center;align-self:end;padding:0 14px}}
 @media (prefers-reduced-motion:reduce){#flash.go{animation:none}.spin{animation-duration:2s}}
 </style>
@@ -147,12 +147,11 @@ dialog .col{display:grid;gap:10px}
     <button class="pill" id="auto" aria-pressed="false">自動拍</button>
   </div>
   <div id="view"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas><div id="tip" role="status"></div><div id="flash"></div></div>
-  <div id="camBot"><div class="seg" role="group" aria-label="掃描類型"><button data-k="doc">掃描文件</button><button data-k="raw">掃描圖片</button></div><div class="seg pic" role="group" aria-label="圖片頁面尺寸" hidden><button data-s="a4">A4 文件</button><button data-s="fit">保持照片尺寸</button></div>
   <div id="camBar">
     <button id="last" aria-label="看已拍的頁面"></button>
     <button id="shot" aria-label="拍照"></button>
     <button id="done">完成</button>
-  </div></div>
+  </div>
 </section>
 
 <section id="ed" class="full" hidden aria-label="編輯頁面">
