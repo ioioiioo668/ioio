@@ -57,7 +57,6 @@ h1{font-size:22px;margin:0}
 .name input{flex:1;min-width:0;width:100%;border:0;background:none;font:inherit;height:44px;outline:none;color:inherit}
 .name label:focus-within{border-color:var(--accent)}
 .name span{color:var(--mute)}
-.name select{font:inherit;font-size:16px;height:46px;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit;padding:0 8px}
 #info{font-size:13px;color:var(--mute);text-align:center;font-variant-numeric:tabular-nums}
 
 /* 相機 */
@@ -89,6 +88,9 @@ h1{font-size:22px;margin:0}
 .seg{display:flex;background:#232a27;border-radius:12px;padding:3px;margin:8px 16px 0}
 .seg button{flex:1;min-height:42px;border-radius:10px;font-size:15px}
 .seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:600}
+.seg.lt{background:#e3e7e2;margin:0}
+.seg.lt button{min-height:46px;font-size:16px}
+.seg.lt button[aria-pressed=true]{color:var(--accent-ink)}
 .tools{display:flex;justify-content:space-around;padding:8px 6px calc(10px + var(--sb))}
 .tools button{min-width:60px;min-height:56px;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .tools .del{color:#ff9d92}
@@ -104,7 +106,7 @@ dialog .col{display:grid;gap:10px}
 #toast{position:fixed;left:50%;bottom:calc(210px + var(--sb));transform:translateX(-50%);z-index:30;background:#1d2420;color:#fff;border-radius:14px;padding:10px 16px;font-size:15px;display:flex;gap:14px;align-items:center;max-width:calc(100vw - 32px);width:max-content}
 #toast button{color:var(--live);font-weight:600;min-height:32px;white-space:nowrap}
 @media (orientation:landscape) and (max-height:520px){
-  #cam{flex-direction:row}#camTop{flex-direction:column;justify-content:flex-start;padding:12px}
+  #cam{flex-direction:row}#camBot{display:flex;flex-direction:column;width:210px}#camBar{flex:1}#camTop{flex-direction:column;justify-content:flex-start;padding:12px}
   #camBar{grid-template-columns:auto;grid-template-rows:1fr auto 1fr;justify-items:center;padding:14px 18px}#done{justify-self:center;align-self:end;padding:0 14px}}
 @media (prefers-reduced-motion:reduce){#flash.go{animation:none}.spin{animation-duration:2s}}
 </style>
@@ -121,6 +123,9 @@ dialog .col{display:grid;gap:10px}
       <g fill="#fff" stroke="#0a7c66" stroke-width="4"><circle cx="52" cy="26" r="7"/><circle cx="150" cy="38" r="7"/><circle cx="142" cy="152" r="7"/><circle cx="34" cy="136" r="7"/></g>
     </svg>
     <p>一頁一頁連續拍，自動抓出文件邊緣，最後合成一個 PDF。</p>
+    <div class="seg lt" role="group" aria-label="掃描類型"><button data-k="doc">掃描文件</button><button data-k="raw">掃描圖片</button></div>
+    <div class="seg lt pic" role="group" aria-label="圖片頁面尺寸" hidden><button data-s="a4">A4 文件</button><button data-s="fit">保持照片尺寸</button></div>
+    <p class="khint" style="font-size:14px"></p>
     <button class="btn pri" id="start">開始掃描</button>
     <div class="btn sec file">從相簿選照片<input type="file" accept="image/*" multiple id="pick" aria-label="從相簿選照片"></div>
     <p style="margin-top:14px;font-size:14px">照片只暫放在這支手機的記憶體，不上傳、不留存。傳送完成或關掉頁面就清除。</p>
@@ -129,7 +134,6 @@ dialog .col{display:grid;gap:10px}
   <section id="out" hidden>
     <div class="name">
       <label><input id="fname" aria-label="檔名" autocomplete="off" enterkeyhint="done" spellcheck="false"><span>.pdf</span></label>
-      <select id="psize" aria-label="頁面大小"><option value="a4">A4</option><option value="fit">原比例</option></select>
     </div>
     <div class="row"><button class="btn sec" id="save">存到手機</button><button class="btn pri" id="line">傳到 LINE</button><button class="btn sec" id="share">其他 App</button></div>
     <div id="info" role="status"></div>
@@ -143,11 +147,12 @@ dialog .col{display:grid;gap:10px}
     <button class="pill" id="auto" aria-pressed="false">自動拍</button>
   </div>
   <div id="view"><video id="vid" playsinline muted autoplay></video><canvas id="ov"></canvas><div id="tip" role="status"></div><div id="flash"></div></div>
+  <div id="camBot"><div class="seg" role="group" aria-label="掃描類型"><button data-k="doc">掃描文件</button><button data-k="raw">掃描圖片</button></div><div class="seg pic" role="group" aria-label="圖片頁面尺寸" hidden><button data-s="a4">A4 文件</button><button data-s="fit">保持照片尺寸</button></div>
   <div id="camBar">
     <button id="last" aria-label="看已拍的頁面"></button>
     <button id="shot" aria-label="拍照"></button>
     <button id="done">完成</button>
-  </div>
+  </div></div>
 </section>
 
 <section id="ed" class="full" hidden aria-label="編輯頁面">
@@ -155,6 +160,7 @@ dialog .col{display:grid;gap:10px}
   <div id="stage"></div>
   <div id="edMain">
     <div class="seg" role="group" aria-label="畫面效果"><button data-m="doc">文件加強</button><button data-m="bw">黑白</button><button data-m="raw">原色</button></div>
+    <div class="seg" role="group" aria-label="這一頁的尺寸"><button data-z="a4">A4</button><button data-z="fit">保持原尺寸</button></div>
     <div class="tools">
       <button id="tCrop"><svg class="i"><path d="M7 2v15h15M2 7h15v15"/></svg>調整邊框</button>
       <button id="tRot"><svg class="i"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/></svg>旋轉</button>
@@ -266,7 +272,7 @@ function core(){
   }
 
   // 由透視變形推回文件真正的寬高比
-  function ratio(q,w,h){
+  function ratio(q,w,h,keep){
     const[tl,tr,br,bl]=q,W=(dist(tl,tr)+dist(bl,br))/2,H=(dist(tl,bl)+dist(tr,br))/2,simple=W/H,L=Math.max(w,h);
     const v=p=>[(p[0]-w/2)/L,(p[1]-h/2)/L,1],m1=v(tl),m2=v(tr),m3=v(bl),m4=v(br);
     const X=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],D=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -275,13 +281,13 @@ function core(){
     let f2=-(n2[0]*n3[0]+n2[1]*n3[1])/(n2[2]*n3[2]);if(!(f2>.36&&f2<2.2))f2=.66;
     const z=n=>(n[0]*n[0]+n[1]*n[1])/f2+n[2]*n[2];let r=Math.sqrt(z(n2)/z(n3));
     if(!isFinite(r)||r/simple>1.6||simple/r>1.6)r=simple;
-    const a4=Math.SQRT2;if(Math.abs(r*a4-1)<.075)r=1/a4;else if(Math.abs(r/a4-1)<.075)r=a4;
+    const a4=Math.SQRT2;if(keep){}else if(Math.abs(r*a4-1)<.075)r=1/a4;else if(Math.abs(r/a4-1)<.075)r=a4;
     return{r,W,H};
   }
 
-  function warp(d,w,h,q,maxL){
+  function warp(d,w,h,q,maxL,keep){
     const full=q[0][0]<=0&&q[0][1]<=0&&q[2][0]>=w-1&&q[2][1]>=h-1&&q[1][0]>=w-1&&q[1][1]<=0&&q[3][0]<=0&&q[3][1]>=h-1;
-    let{r,W,H}=full?{r:w/h,W:w,H:h}:ratio(q,w,h),oh=Math.max(H,W/r),ow=oh*r;const k=Math.min(1,maxL/Math.max(ow,oh));
+    let{r,W,H}=full?{r:w/h,W:w,H:h}:ratio(q,w,h,keep),oh=Math.max(H,W/r),ow=oh*r;const k=Math.min(1,maxL/Math.max(ow,oh));
     ow=Math.max(16,Math.round(ow*k));oh=Math.max(16,Math.round(oh*k));
     if(!full){const cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4;q=q.map(p=>[p[0]+(cx-p[0])*.006,p[1]+(cy-p[1])*.006]);} // 內縮一點，去掉紙緣黑邊
     // 單位方形 → 四邊形 的透視矩陣
@@ -327,21 +333,21 @@ const C=core();
 /* ---------- Worker：重的運算放背景，拍照才不會卡 ---------- */
 let wk=null,wkId=0;const wkCb=new Map();
 try{
-  const u=URL.createObjectURL(new Blob([`const C=(${core})();onmessage=e=>{const{id,buf,w,h,q,mode,maxL}=e.data;try{const r=C.enhance(C.warp(new Uint8ClampedArray(buf),w,h,q,maxL),mode);postMessage({id,buf:r.d.buffer,w:r.w,h:r.h},[r.d.buffer]);}catch(x){postMessage({id,err:String(x)});}}`],{type:'text/javascript'}));
+  const u=URL.createObjectURL(new Blob([`const C=(${core})();onmessage=e=>{const{id,buf,w,h,q,mode,maxL}=e.data;try{const r=C.enhance(C.warp(new Uint8ClampedArray(buf),w,h,q,maxL,mode==='raw'),mode);postMessage({id,buf:r.d.buffer,w:r.w,h:r.h},[r.d.buffer]);}catch(x){postMessage({id,err:String(x)});}}`],{type:'text/javascript'}));
   wk=new Worker(u);
   wk.onmessage=e=>{const c=wkCb.get(e.data.id);wkCb.delete(e.data.id);if(c)e.data.err?c.no(new Error(e.data.err)):c.ok(e.data);};
   wk.onerror=()=>{wk=null;for(const c of wkCb.values())c.no(new Error('worker'));wkCb.clear();};
 }catch(_){wk=null;}
 function heavy(id,q,mode){
   const maxL=2480;
-  if(!wk){const r=C.enhance(C.warp(id.data,id.width,id.height,q,maxL),mode);return Promise.resolve({buf:r.d.buffer,w:r.w,h:r.h});}
+  if(!wk){const r=C.enhance(C.warp(id.data,id.width,id.height,q,maxL,mode==='raw'),mode);return Promise.resolve({buf:r.d.buffer,w:r.w,h:r.h});}
   return new Promise((ok,no)=>{const n=++wkId;wkCb.set(n,{ok,no});wk.postMessage({id:n,buf:id.data.buffer,w:id.width,h:id.height,q,mode,maxL},[id.data.buffer]);});
 }
 
 /* ---------- 狀態：全部只放在變數（記憶體），不使用任何瀏覽器儲存 ---------- */
 const $=s=>document.getElementById(s);
 let pages=[],gen=0;           // page: {orig,w,h,quad,found,rot,mode,out,ow,oh,thumb,ver}
-let lastMode='doc',nameTouched=false;
+let lastMode='doc',picSize='fit',nameTouched=false;
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 const free=c=>{c.width=c.height=0;};
 const toBlob=(c,q)=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('toBlob')),'image/jpeg',q));
@@ -367,7 +373,7 @@ function process(p,redetect,hint){
       const r=await heavy(id,p.quad,p.mode);if(g!==gen||v!==p.ver)return;
       let o=mk(r.w,r.h);o.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.buf),r.w,r.h),0,0);
       if(p.rot){const s=p.rot%2,t=mk(s?r.h:r.w,s?r.w:r.h),y=t.getContext('2d');y.translate(t.width/2,t.height/2);y.rotate(p.rot*Math.PI/2);y.drawImage(o,-r.w/2,-r.h/2);free(o);o=t;}
-      const out=await toBlob(o,p.mode==='raw'?.88:.82),k=Math.min(1,320/Math.max(o.width,o.height)),t=mk(Math.max(1,Math.round(o.width*k)),Math.max(1,Math.round(o.height*k)));
+      const out=await toBlob(o,p.mode==='raw'?.93:.82),k=Math.min(1,320/Math.max(o.width,o.height)),t=mk(Math.max(1,Math.round(o.width*k)),Math.max(1,Math.round(o.height*k)));
       const tx=t.getContext('2d');tx.imageSmoothingQuality='high';tx.drawImage(o,0,0,t.width,t.height);const tb=await toBlob(t,.8);const ow=o.width,oh=o.height;free(o);free(t);
       if(g!==gen||v!==p.ver)return;
       if(p.thumb)URL.revokeObjectURL(p.thumb);Object.assign(p,{out,ow,oh,thumb:URL.createObjectURL(tb),busy:false});
@@ -376,7 +382,13 @@ function process(p,redetect,hint){
   });
   return chain;
 }
-function addPage(orig,w,h,hint){const p={orig,w,h,quad:null,found:false,rot:0,mode:lastMode,ver:0};pages.push(p);process(p,true,hint);return p;}
+function addPage(orig,w,h,hint,keep){ // keep：從相簿選的圖片保留整張，不裁切
+  const p={orig,w,h,quad:keep?whole(w,h):null,found:!!keep,rot:0,mode:lastMode,size:lastMode==='raw'?picSize:'a4',ver:0};pages.push(p);process(p,!keep,hint);return p;}
+function setPic(z){picSize=z;document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===z));hint();}
+function hint(){document.querySelector('.khint').textContent=lastMode==='doc'?'去陰影、底色變白、文字加深':picSize==='a4'?'顏色不變，放進 A4 頁面':'顏色不變，頁面照圖片的比例';}
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>setPic(b.dataset.s));
+function setKind(k){lastMode=k;document.querySelectorAll('.pic').forEach(e=>e.hidden=k!=='raw');document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));hint();}
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>setKind(b.dataset.k));setPic('fit');setKind('doc');
 function wipe(){ // 徹底清空
   gen++;for(const p of pages){p.gone=true;if(p.thumb)URL.revokeObjectURL(p.thumb);p.orig=p.out=null;}
   if(undo){if(undo.p.thumb)URL.revokeObjectURL(undo.p.thumb);undo=null;}
@@ -406,7 +418,7 @@ $('clear').onclick=()=>ask('刪除全部頁面？',`目前的 ${pages.length} �
 async function pick(e){
   const fs=[...e.target.files];e.target.value='';
   for(const f of fs){try{const im=await load(f);let w=im.naturalWidth,h=im.naturalHeight;const k=Math.min(1,3600/Math.max(w,h));w=Math.round(w*k);h=Math.round(h*k);
-    const c=mk(w,h);c.getContext('2d').drawImage(im,0,0,w,h);const b=await toBlob(c,.92);free(c);addPage(b,w,h);}catch(_){toast(`「${f.name}」打不開`);}}
+    const c=mk(w,h);c.getContext('2d').drawImage(im,0,0,w,h);const b=await toBlob(c,.92);free(c);addPage(b,w,h,null,lastMode==='raw');}catch(_){toast(`「${f.name}」打不開`);}}
 }
 $('pick').onchange=pick;
 
@@ -494,13 +506,14 @@ function drawEd(){
   const p=pages[cur];if(!p)return closeEd();
   $('edMain').hidden=false;$('edCrop').hidden=true;$('edN').textContent=`第 ${cur+1} 頁，共 ${pages.length} 頁`;
   $('edPrev').style.visibility=cur?'visible':'hidden';$('edNext').style.visibility=cur<pages.length-1?'visible':'hidden';$('tL').disabled=!cur;$('tR').disabled=cur>=pages.length-1;
-  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===p.mode));
+  document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===p.mode));document.querySelectorAll('[data-z]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.z===p.size));
   const key=p.out;if(stKey!==key||!key){stKey=key;if(p.out)show(p.out,p.ow,p.oh);else $('stage').textContent='';}
   const s=$('stage'),sp=s.querySelector('.spin');if(p.busy&&!sp){const e=document.createElement('span');e.className='spin';s.append(e);}else if(!p.busy&&sp)sp.remove();
   const im=s.querySelector('img');if(im)im.style.opacity=p.busy?.45:1;
 }
 $('edOk').onclick=closeEd;$('edPrev').onclick=()=>{cur--;drawEd();};$('edNext').onclick=()=>{cur++;drawEd();};
-document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{const p=pages[cur];if(p.mode===b.dataset.m)return;p.mode=lastMode=b.dataset.m;process(p,false);});
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const p=pages[cur];if(p.mode===b.dataset.m)return;p.mode=b.dataset.m;process(p,false);});
+document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{pages[cur].size=b.dataset.z;drawEd();});
 $('tRot').onclick=()=>{const p=pages[cur];p.rot=(p.rot+1)%4;process(p,false);};
 const mv=d=>{const[p]=pages.splice(cur,1);cur+=d;pages.splice(cur,0,p);draw();};$('tL').onclick=()=>mv(-1);$('tR').onclick=()=>mv(1);
 $('tDel').onclick=()=>{const i=cur,[p]=pages.splice(i,1);if(undo?.p.thumb)URL.revokeObjectURL(undo.p.thumb);undo={p,i};closeEd();draw();toast(`已刪除第 ${i+1} 頁`,'復原',()=>{const u=undo;undo=null;if(u){pages.splice(Math.min(u.i,pages.length),0,u.p);draw();}},5000);};
@@ -534,9 +547,9 @@ function makePDF(title){
   const put=b=>{parts.push(b);pos+=b.size??b.length;},obj=(n,s)=>{off[n]=pos;put(enc(`${n} 0 obj\n${s}\nendobj\n`));};
   const hex='<FEFF'+[...Array(title.length)].map((_,i)=>title.charCodeAt(i).toString(16).padStart(4,'0')).join('').toUpperCase()+'>';
   put(enc('%PDF-1.4\n%'));put(new Uint8Array([226,227,207,211,10]));
-  const n=pages.length,a4=$('psize').value==='a4',f=v=>v.toFixed(2);
+  const n=pages.length,f=v=>v.toFixed(2);
   obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(2,`<</Type/Pages/Count ${n}/Kids[${pages.map((_,i)=>`${4+i*3} 0 R`).join(' ')}]>>`);obj(3,`<</Title ${hex}>>`);
-  pages.forEach((p,i)=>{const k=4+i*3,land=p.ow>p.oh,S=595.28,L=841.89;let W=land?L:S,H=land?S:L,w,h;const r=p.ow/p.oh;
+  pages.forEach((p,i)=>{const k=4+i*3,land=p.ow>p.oh,S=595.28,L=841.89;let W=land?L:S,H=land?S:L,w,h;const a4=p.size==='a4';const r=p.ow/p.oh;
     if(a4){if(Math.abs(r/(W/H)-1)<.02){w=W;h=H;}else{const m=20,s=Math.min((W-2*m)/p.ow,(H-2*m)/p.oh);w=p.ow*s;h=p.oh*s;}}else{if(land)H=W/r;else W=H*r;w=W;h=H;}
     obj(k,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${f(W)} ${f(H)}]/Resources<</XObject<</I ${k+2} 0 R>>>>/Contents ${k+1} 0 R>>`);
     const c=`q ${f(w)} 0 0 ${f(h)} ${f((W-w)/2)} ${f((H-h)/2)} cm /I Do Q`;obj(k+1,`<</Length ${c.length}>>\nstream\n${c}\nendstream`);
