@@ -75,12 +75,15 @@ summary{font-weight:600;min-height:32px;cursor:pointer}
 <details class="card">
   <summary>調整設定</summary>
   <label for="remind">幾秒沒吃就提醒：<span id="remindV"></span> 秒</label>
-  <input id="remind" type="range" min="15" max="90" step="5">
+  <input id="remind" type="range" min="10" max="90" step="5">
   <label for="grace">提醒後再等幾秒才暫停：<span id="graceV"></span> 秒</label>
   <input id="grace" type="range" min="5" max="30" step="5">
-  <label for="sens">咀嚼靈敏度：<span id="sensV"></span></label>
-  <input id="sens" type="range" min="1" max="10" step="1">
-  <p class="soft">在吃卻被暫停，就調高。沒吃卻一直播放，就調低。</p>
+  <label for="bite">同一口最多嚼：<span id="biteV"></span> 秒</label>
+  <input id="bite" type="range" min="20" max="90" step="5">
+  <p class="soft">超過這個時間沒有再吃新的一口，繼續嚼也不算。</p>
+  <label for="level">嚴格程度：<span id="levelV"></span>（1 寬鬆，5 最嚴格）</label>
+  <input id="level" type="range" min="1" max="5" step="1">
+  <p class="soft">吃太慢卻沒暫停，就調高。有在吃卻一直被暫停，就調低。</p>
 </details>
 </main>
 
@@ -88,37 +91,51 @@ summary{font-weight:600;min-height:32px;cursor:pointer}
 const $=id=>document.getElementById(id);
 
 /* ---------- 設定 ---------- */
-const cfg={remind:25,grace:10,sens:6};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem('mealtv')||'{}'))}catch(e){}
-for(const k of ['remind','grace','sens']){
+const cfg={remind:15,grace:5,bite:40,level:4};
+try{Object.assign(cfg,JSON.parse(localStorage.getItem('mealtv2')||'{}'))}catch(e){}
+for(const k of ['remind','grace','bite','level']){
   const show=()=>{$(k+'V').textContent=cfg[k]};
   $(k).value=cfg[k];show();
-  $(k).oninput=()=>{cfg[k]=+$(k).value;show();try{localStorage.setItem('mealtv',JSON.stringify(cfg))}catch(e){}};
+  $(k).oninput=()=>{cfg[k]=+$(k).value;show();try{localStorage.setItem('mealtv2',JSON.stringify(cfg))}catch(e){}};
 }
 
 /* ---------- 咀嚼判斷 ---------- */
 /*DETECTOR-START*/
-// 下巴到鼻尖的距離在 3.5 秒內規律來回擺動，就視為咀嚼
+// 下巴要「規律地」來回擺動才算咀嚼；講話太快太亂、頭在晃動都不算
 class ChewDetector{
-  constructor(){this.h=[];this.s=null}
-  reset(){this.h=[];this.s=null}
-  push(t,v,sens){
+  constructor(){this.reset()}
+  reset(){this.h=[];this.s=null;this.since=null}
+  push(t,v,level,x=0,y=0){
     if(this.h.length&&t-this.h[this.h.length-1].t>800)this.reset();
-    this.s=this.s===null?v:this.s*.45+v*.55;
-    this.h.push({t,v:this.s});
+    this.s=this.s===null?v:this.s*.4+v*.6;
+    this.h.push({t,v:this.s,x,y});
     while(t-this.h[0].t>3500)this.h.shift();
-    if(this.h.length<12||t-this.h[0].t<2000)return false;
-    const th=.026-.002*sens;
-    let side=0,turns=0;
-    for(const p of this.h){
+    const h=this.h;
+    if(h.length<12||t-h[0].t<2500)return false;
+    const span=k=>{const a=h.map(p=>p[k]);return Math.max(...a)-Math.min(...a)};
+    if(span('x')>1.1||span('y')>1.1){this.since=null;return false}
+    const th=.012+.002*level,turns=[];
+    let side=0;
+    for(const p of h){
       let sum=0,n=0;
-      for(const q of this.h)if(Math.abs(q.t-p.t)<=700){sum+=q.v;n++}
-      const d=p.v-sum/n;
-      const now=d>th?1:d<-th?-1:0;
-      if(now&&now!==side){if(side)turns++;side=now}
+      for(const q of h)if(Math.abs(q.t-p.t)<=700){sum+=q.v;n++}
+      const d=p.v-sum/n,now=d>th?1:d<-th?-1:0;
+      if(now&&now!==side){turns.push(p.t);side=now}
     }
-    return turns>=3;
+    if(turns.length<5||t-turns[turns.length-1]>900){this.since=null;return false}
+    const g=turns.slice(1).map((a,k)=>a-turns[k]),m=g.reduce((a,b)=>a+b)/g.length;
+    const sd=Math.sqrt(g.reduce((a,b)=>a+(b-m)**2,0)/g.length);
+    const ok=m>=230&&m<=750&&sd/m<.36;
+    if(!ok){this.since=null;return false}
+    if(this.since==null)this.since=t;
+    return t-this.since>=700;        // 要維持一小段時間，避免偶然吻合
   }
+}
+// 咀嚼時間占比要達到這個比例，剩餘秒數才不會往下掉
+const NEED=[0,.2,.28,.35,.42,.5];
+function drain(left,dt,chewing,level,total){
+  const f=NEED[level];
+  return Math.max(0,Math.min(total,left+(chewing?(1-f)/f:-1)*dt));
 }
 /*DETECTOR-END*/
 const chew=new ChewDetector();
@@ -139,7 +156,8 @@ function parseUrl(s){
 
 /* ---------- 狀態 ---------- */
 let player=null,ready=false,stream=null,face=null,hands=null,running=false,watching=true;
-let lastEat=0,autoPaused=false,reminded=false,lastFace=0,handNear=false,mouth=null,tick=0,lastRun=0,why='',lock=null;
+let left=0,lastBite=0,chewing=false,chewSum=0,recent=0,mouthOpen=false;
+let autoPaused=false,reminded=false,lastFace=0,handNear=false,mouth=null,tick=0,lastRun=0,lock=null;
 
 function speak(t){
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='zh-TW';u.rate=.95;speechSynthesis.speak(u)}catch(e){}
@@ -149,10 +167,9 @@ function show(s,msg,pct){
   if($('msg').textContent!==msg)$('msg').textContent=msg;
   $('fill').style.width=Math.max(0,Math.min(100,pct))+'%';
 }
-function ate(reason){
-  lastEat=performance.now();reminded=false;why=reason;
-  if(autoPaused){autoPaused=false;player.playVideo()}
-}
+const total=()=>cfg.remind+cfg.grace;
+function refill(sec){left=Math.min(total(),sec);reminded=false;chewSum=0}
+function resume(sec){refill(sec);if(autoPaused){autoPaused=false;player.playVideo()}}
 
 /* ---------- 載入 ---------- */
 function loadYT(){
@@ -202,7 +219,7 @@ $('start').onclick=async()=>{
     keepAwake();
     chew.reset();watching=true;autoPaused=false;reminded=false;handNear=false;mouth=null;
     $('watch').textContent='關閉偵測';
-    lastEat=lastFace=performance.now();running=true;
+    refill(1e3);recent=0;chewing=false;mouthOpen=false;lastBite=lastFace=lastRun=performance.now();running=true;
     requestAnimationFrame(loop);
   }catch(e){
     stopCam();
@@ -235,20 +252,25 @@ function detect(now){
   const v=$('cam');if(v.readyState<2)return;
   const W=v.videoWidth,H=v.videoHeight;
   const f=face.detectForVideo(v,now).faceLandmarks[0];
+  chewing=false;
   if(f){
     lastFace=now;
     const D=(a,b)=>Math.hypot((f[a].x-f[b].x)*W,(f[a].y-f[b].y)*H,(f[a].z-f[b].z)*W);
     const eyes=D(33,263);
     mouth={x:(f[13].x+f[14].x)/2*W,y:(f[13].y+f[14].y)/2*H,size:eyes,t:now};
-    if(eyes>0&&chew.push(now,D(1,152)/eyes,cfg.sens))ate('偵測到咀嚼');
+    if(eyes>0){
+      chewing=chew.push(now,D(1,152)/eyes,cfg.level,f[1].x*W/eyes,f[1].y*H/eyes);
+      const gap=D(13,14)/eyes;       // 張大嘴巴＝可能吃進新的一口
+      if(!mouthOpen&&gap>.2){mouthOpen=true;lastBite=now}else if(mouthOpen&&gap<.1)mouthOpen=false;
+    }
   }
-  // 手從遠處靠近嘴巴算一口；一直放在嘴邊不會重複計算
+  // 手靠近嘴巴只代表可能有新的一口，還要真的咀嚼才算在吃
   if(++tick%3===0&&mouth&&now-mouth.t<1500){
     let near=Infinity;
     for(const h of hands.detectForVideo(v,now).landmarks)
       for(const i of [4,8,12])near=Math.min(near,Math.hypot(h[i].x*W-mouth.x,h[i].y*H-mouth.y)/mouth.size);
-    if(!handNear&&near<.8){handNear=true;ate('偵測到送食物入口')}
-    else if(handNear&&near>1.6)handNear=false;
+    if(!handNear&&near<1.3){handNear=true;lastBite=now}
+    else if(handNear&&near>2)handNear=false;
   }
 }
 function loop(){
@@ -257,36 +279,46 @@ function loop(){
   const now=performance.now();
   if(now-lastRun<80)return;
   const gap=now-lastRun;lastRun=now;
-  if(gap>2000)lastEat=now;             // 從背景回來時重新計時
+  const dt=Math.min(gap,500)/1000;
   if(!watching){show('ok','偵測已關閉',100);$('detail').textContent='';return}
   try{detect(now)}catch(e){console.error(e)}
   if(!ready)return;
   const st=player.getPlayerState();
   const seen=now-lastFace<2000;
-  $('detail').textContent=seen?(now-lastEat<4000?why:'看得到臉'):'看不到臉，請調整鏡頭角度';
-  if(autoPaused){show('stop','吃一口，卡通就繼續',100);return}
-  if(st!==1){                          // 手動暫停、緩衝或還沒開始時不計時
-    lastEat=now;reminded=false;
-    show('ok',st===2?'已暫停':st===0?'播完了':'點一下影片開始播放',100);return;
+  const stale=now-lastBite>cfg.bite*1000,good=seen&&chewing&&!stale;
+  $('detail').textContent=!seen?'看不到臉，請調整鏡頭角度':
+    (stale?'太久沒有新的一口':chewing?'正在咀嚼':'沒有在嚼')+'・最近咀嚼 '+Math.round(recent*100)+'%，需要 '+Math.round(NEED[cfg.level]*100)+'%';
+  if(autoPaused){                      // 要連續嚼一陣子才恢復，動一下不算
+    chewSum=good?chewSum+dt:Math.max(0,chewSum-dt);
+    if(chewSum>=2){resume(cfg.grace+8);return}
+    show('stop',stale?'再吃一口，卡通就繼續':'嚼一嚼，卡通就繼續',chewSum/2*100);return;
   }
-  const idle=(now-lastEat)/1000,total=cfg.remind+cfg.grace;
-  if(idle>=total){autoPaused=true;player.pauseVideo();speak('卡通先休息，吃一口再繼續');return}
-  if(idle>=cfg.remind){
+  if(st!==1){                          // 手動暫停、緩衝或還沒開始時不計時
+    show('ok',st===2?'已暫停':st===0?'播完了':'點一下影片開始播放',left/total()*100);return;
+  }
+  recent+=(Number(good)-recent)*Math.min(1,dt/20);
+  left=drain(left,dt,good,cfg.level,total());
+  const pct=left/total()*100;
+  if(left<=0){autoPaused=true;chewSum=0;player.pauseVideo();speak('卡通先休息，吃一口再繼續');return}
+  if(left<=cfg.grace){
     if(!reminded){reminded=true;speak('記得吃一口喔')}
-    show('warn','記得吃一口喔，'+Math.ceil(total-idle)+' 秒後暫停',(1-idle/total)*100);
-  }else show('ok',idle<4&&why?'吃得很好':'播放中',(1-idle/total)*100);
+    show('warn','記得吃一口喔，'+Math.ceil(left)+' 秒後暫停',pct);
+  }else{
+    if(left>cfg.grace+4)reminded=false;
+    show('ok',good?'吃得很好':'播放中',pct);
+  }
 }
 
 /* ---------- 家長按鍵 ---------- */
 $('toggle').onclick=()=>{
   if(!ready)return;
   if(player.getPlayerState()===1)player.pauseVideo();
-  else{autoPaused=false;reminded=false;lastEat=performance.now();player.playVideo()}
+  else{autoPaused=false;refill(1e3);player.playVideo()}
 };
-$('ate').onclick=()=>{if(ready)ate('大人確認有在吃')};
+$('ate').onclick=()=>{if(ready){lastBite=performance.now();resume(1e3)}};
 $('watch').onclick=()=>{
   watching=!watching;$('watch').textContent=watching?'關閉偵測':'開啟偵測';
-  lastEat=performance.now();reminded=false;chew.reset();
+  lastBite=performance.now();refill(1e3);chew.reset();
   if(!watching&&autoPaused){autoPaused=false;player.playVideo()}
 };
 function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null}
