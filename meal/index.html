@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>吃飯看卡通</title>
+<style>
+:root{--bg:#f3f7f1;--ink:#20382b;--soft:#5b7365;--card:#fff;--line:#d5e0d6;--go:#23784a;--warn:#b85c00;--stop:#b3362b}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;
+ padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+main{max-width:1000px;margin:auto}
+h1{font-size:26px;margin:6px 0 2px}
+p{margin:6px 0}
+.soft{color:var(--soft);font-size:15px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px}
+label{display:block;font-weight:600;margin-top:14px}
+label:first-child{margin-top:0}
+input[type=url]{width:100%;font-size:17px;padding:12px;border:1px solid #8aa092;border-radius:10px;margin-top:6px;background:#fff;color:var(--ink)}
+input[type=range]{width:100%;height:32px;accent-color:var(--go)}
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 18px;border-radius:12px;border:1px solid #8aa092;background:#fff;color:var(--ink)}
+button.main{background:var(--go);border-color:var(--go);color:#fff;width:100%;margin-top:18px}
+button:disabled{opacity:.55}
+#err{color:var(--stop);font-weight:600}
+#stage{position:relative;aspect-ratio:16/9;max-height:70vh;margin:auto;background:#000;border-radius:14px;overflow:hidden}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#status{display:flex;gap:14px;align-items:center}
+#cam{width:104px;height:78px;object-fit:cover;border-radius:10px;background:#cfd9d0;transform:scaleX(-1);flex:none}
+#msg{font-size:21px;font-weight:700;line-height:1.35}
+#info{flex:1;min-width:0}
+#track{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:8px}
+#fill{height:100%;width:100%;background:var(--go)}
+[data-s=warn] #msg{color:var(--warn)}[data-s=warn] #fill{background:var(--warn)}
+[data-s=stop] #msg{color:var(--stop)}[data-s=stop] #fill{background:var(--stop)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.row button{flex:1 1 130px}
+summary{font-weight:600;min-height:32px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<section id="setup">
+  <h1>吃飯看卡通</h1>
+  <p class="soft">有在吃就播放，停太久就先提醒，再暫停。</p>
+  <div class="card">
+    <label for="url">YouTube 影片或播放清單連結</label>
+    <input id="url" type="url" inputmode="url" placeholder="貼上連結" autocomplete="off">
+    <button class="main" id="start">開啟鏡頭並開始</button>
+    <p id="err" role="alert"></p>
+    <p class="soft">畫面只在這台裝置上分析，不錄影、不上傳。吃飯時請有大人在旁邊，別讓孩子為了看卡通吃太快。</p>
+  </div>
+</section>
+
+<section id="play" hidden>
+  <div id="stage"><div id="player"></div></div>
+  <div class="card" id="status" data-s="ok">
+    <video id="cam" playsinline muted autoplay></video>
+    <div id="info">
+      <div id="msg" role="status">準備中…</div>
+      <div id="track"><div id="fill"></div></div>
+      <div class="soft" id="detail"></div>
+    </div>
+  </div>
+  <div class="row">
+    <button id="toggle">播放／暫停</button>
+    <button id="ate">他有在吃</button>
+    <button id="watch">關閉偵測</button>
+    <button id="end">吃飽了，結束</button>
+  </div>
+</section>
+
+<details class="card">
+  <summary>調整設定</summary>
+  <label for="remind">幾秒沒吃就提醒：<span id="remindV"></span> 秒</label>
+  <input id="remind" type="range" min="15" max="90" step="5">
+  <label for="grace">提醒後再等幾秒才暫停：<span id="graceV"></span> 秒</label>
+  <input id="grace" type="range" min="5" max="30" step="5">
+  <label for="sens">咀嚼靈敏度：<span id="sensV"></span></label>
+  <input id="sens" type="range" min="1" max="10" step="1">
+  <p class="soft">在吃卻被暫停，就調高。沒吃卻一直播放，就調低。</p>
+</details>
+</main>
+
+<script type="module">
+const $=id=>document.getElementById(id);
+
+/* ---------- 設定 ---------- */
+const cfg={remind:25,grace:10,sens:6};
+try{Object.assign(cfg,JSON.parse(localStorage.getItem('mealtv')||'{}'))}catch(e){}
+for(const k of ['remind','grace','sens']){
+  const show=()=>{$(k+'V').textContent=cfg[k]};
+  $(k).value=cfg[k];show();
+  $(k).oninput=()=>{cfg[k]=+$(k).value;show();try{localStorage.setItem('mealtv',JSON.stringify(cfg))}catch(e){}};
+}
+
+/* ---------- 咀嚼判斷 ---------- */
+/*DETECTOR-START*/
+// 下巴到鼻尖的距離在 3.5 秒內規律來回擺動，就視為咀嚼
+class ChewDetector{
+  constructor(){this.h=[];this.s=null}
+  reset(){this.h=[];this.s=null}
+  push(t,v,sens){
+    if(this.h.length&&t-this.h[this.h.length-1].t>800)this.reset();
+    this.s=this.s===null?v:this.s*.45+v*.55;
+    this.h.push({t,v:this.s});
+    while(t-this.h[0].t>3500)this.h.shift();
+    if(this.h.length<12||t-this.h[0].t<2000)return false;
+    const th=.026-.002*sens;
+    let side=0,turns=0;
+    for(const p of this.h){
+      let sum=0,n=0;
+      for(const q of this.h)if(Math.abs(q.t-p.t)<=700){sum+=q.v;n++}
+      const d=p.v-sum/n;
+      const now=d>th?1:d<-th?-1:0;
+      if(now&&now!==side){if(side)turns++;side=now}
+    }
+    return turns>=3;
+  }
+}
+/*DETECTOR-END*/
+const chew=new ChewDetector();
+
+/* ---------- 連結解析 ---------- */
+function parseUrl(s){
+  let u;try{u=new URL(s.trim())}catch(e){return null}
+  const host=u.hostname.replace(/^(www|m|music)\./,'');
+  let id=null;
+  if(host==='youtu.be')id=u.pathname.slice(1).split('/')[0];
+  else if(host==='youtube.com'||host==='youtube-nocookie.com')
+    id=u.searchParams.get('v')||(u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]+)/)||[])[1];
+  else return null;
+  const list=u.searchParams.get('list');
+  const out={id:/^[\w-]{11}$/.test(id||'')?id:null,list:/^[\w-]{10,}$/.test(list||'')?list:null};
+  return out.id||out.list?out:null;
+}
+
+/* ---------- 狀態 ---------- */
+let player=null,ready=false,stream=null,face=null,hands=null,running=false,watching=true;
+let lastEat=0,autoPaused=false,reminded=false,lastFace=0,handNear=false,mouth=null,tick=0,lastRun=0,why='',lock=null;
+
+function speak(t){
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='zh-TW';u.rate=.95;speechSynthesis.speak(u)}catch(e){}
+}
+function show(s,msg,pct){
+  $('status').dataset.s=s;
+  if($('msg').textContent!==msg)$('msg').textContent=msg;
+  $('fill').style.width=Math.max(0,Math.min(100,pct))+'%';
+}
+function ate(reason){
+  lastEat=performance.now();reminded=false;why=reason;
+  if(autoPaused){autoPaused=false;player.playVideo()}
+}
+
+/* ---------- 載入 ---------- */
+function loadYT(){
+  if(window.YT&&YT.Player)return Promise.resolve();
+  return new Promise((ok,no)=>{
+    window.onYouTubeIframeAPIReady=ok;
+    const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';
+    s.onerror=()=>{s.remove();no(new Error('YouTube 載入失敗，請檢查網路。'))};
+    document.head.append(s);
+  });
+}
+async function loadModels(){
+  if(face&&hands)return;
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const store='https://storage.googleapis.com/mediapipe-models/';
+  const m=await import(base+'/vision_bundle.mjs');
+  const fs=await m.FilesetResolver.forVisionTasks(base+'/wasm');
+  const make=async(C,path,opt)=>{
+    const o=d=>({baseOptions:{modelAssetPath:store+path,delegate:d},runningMode:'VIDEO',...opt});
+    try{return await C.createFromOptions(fs,o('GPU'))}catch(e){return C.createFromOptions(fs,o('CPU'))}
+  };
+  face=face||await make(m.FaceLandmarker,'face_landmarker/face_landmarker/float16/1/face_landmarker.task',{numFaces:1});
+  hands=hands||await make(m.HandLandmarker,'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',{numHands:2});
+}
+async function keepAwake(){
+  try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+}
+const camError=e=>({NotAllowedError:'沒有鏡頭權限。請在瀏覽器的網站設定允許使用相機，再試一次。',
+  NotFoundError:'找不到鏡頭。',NotReadableError:'鏡頭正被其他 App 使用，關掉後再試一次。'})[e.name];
+
+$('start').onclick=async()=>{
+  const src=parseUrl($('url').value);
+  $('err').textContent='';
+  if(!src){$('err').textContent='這不是可用的 YouTube 連結，請重新貼上。';return}
+  if(!navigator.mediaDevices){$('err').textContent='這裡不能開鏡頭。請把網頁放到 https 網址，再用 Safari 開啟。';return}
+  speak('開始吃飯囉');
+  const b=$('start');b.disabled=true;
+  try{
+    b.textContent='開啟鏡頭中…';
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
+    $('cam').srcObject=stream;
+    b.textContent='載入辨識功能中，第一次會比較久…';
+    await Promise.all([loadModels(),loadYT()]);
+    $('setup').hidden=true;$('play').hidden=false;
+    await $('cam').play();
+    startPlayer(src);
+    keepAwake();
+    chew.reset();watching=true;autoPaused=false;reminded=false;handNear=false;mouth=null;
+    $('watch').textContent='關閉偵測';
+    lastEat=lastFace=performance.now();running=true;
+    requestAnimationFrame(loop);
+  }catch(e){
+    stopCam();
+    $('setup').hidden=false;$('play').hidden=true;
+    $('err').textContent=camError(e)||(e.message&&/YouTube/.test(e.message)?e.message:'載入失敗，請檢查網路後再試一次。');
+  }
+  b.disabled=false;b.textContent='開啟鏡頭並開始';
+};
+
+function startPlayer(src){
+  ready=false;
+  const vars={playsinline:1,rel:0,fs:0,autoplay:1,origin:location.origin};
+  if(src.list){vars.listType='playlist';vars.list=src.list}
+  const o={width:'100%',height:'100%',playerVars:vars,events:{
+    onReady:e=>{ready=true;e.target.playVideo()},
+    onStateChange:e=>{
+      // 孩子自己按播放時，仍然維持暫停
+      if(e.data===1&&autoPaused&&watching)player.pauseVideo();
+    },
+    onError:e=>{
+      const t=[101,150].includes(e.data)?'這部影片不開放嵌入，請換一部':'影片無法播放（代碼 '+e.data+'），請換一部';
+      running=false;show('stop',t,100);
+    }}};
+  if(src.id)o.videoId=src.id;
+  player=new YT.Player('player',o);
+}
+
+/* ---------- 主迴圈 ---------- */
+function detect(now){
+  const v=$('cam');if(v.readyState<2)return;
+  const W=v.videoWidth,H=v.videoHeight;
+  const f=face.detectForVideo(v,now).faceLandmarks[0];
+  if(f){
+    lastFace=now;
+    const D=(a,b)=>Math.hypot((f[a].x-f[b].x)*W,(f[a].y-f[b].y)*H,(f[a].z-f[b].z)*W);
+    const eyes=D(33,263);
+    mouth={x:(f[13].x+f[14].x)/2*W,y:(f[13].y+f[14].y)/2*H,size:eyes,t:now};
+    if(eyes>0&&chew.push(now,D(1,152)/eyes,cfg.sens))ate('偵測到咀嚼');
+  }
+  // 手從遠處靠近嘴巴算一口；一直放在嘴邊不會重複計算
+  if(++tick%3===0&&mouth&&now-mouth.t<1500){
+    let near=Infinity;
+    for(const h of hands.detectForVideo(v,now).landmarks)
+      for(const i of [4,8,12])near=Math.min(near,Math.hypot(h[i].x*W-mouth.x,h[i].y*H-mouth.y)/mouth.size);
+    if(!handNear&&near<.8){handNear=true;ate('偵測到送食物入口')}
+    else if(handNear&&near>1.6)handNear=false;
+  }
+}
+function loop(){
+  if(!running)return;
+  requestAnimationFrame(loop);
+  const now=performance.now();
+  if(now-lastRun<80)return;
+  const gap=now-lastRun;lastRun=now;
+  if(gap>2000)lastEat=now;             // 從背景回來時重新計時
+  if(!watching){show('ok','偵測已關閉',100);$('detail').textContent='';return}
+  try{detect(now)}catch(e){console.error(e)}
+  if(!ready)return;
+  const st=player.getPlayerState();
+  const seen=now-lastFace<2000;
+  $('detail').textContent=seen?(now-lastEat<4000?why:'看得到臉'):'看不到臉，請調整鏡頭角度';
+  if(autoPaused){show('stop','吃一口，卡通就繼續',100);return}
+  if(st!==1){                          // 手動暫停、緩衝或還沒開始時不計時
+    lastEat=now;reminded=false;
+    show('ok',st===2?'已暫停':st===0?'播完了':'點一下影片開始播放',100);return;
+  }
+  const idle=(now-lastEat)/1000,total=cfg.remind+cfg.grace;
+  if(idle>=total){autoPaused=true;player.pauseVideo();speak('卡通先休息，吃一口再繼續');return}
+  if(idle>=cfg.remind){
+    if(!reminded){reminded=true;speak('記得吃一口喔')}
+    show('warn','記得吃一口喔，'+Math.ceil(total-idle)+' 秒後暫停',(1-idle/total)*100);
+  }else show('ok',idle<4&&why?'吃得很好':'播放中',(1-idle/total)*100);
+}
+
+/* ---------- 家長按鍵 ---------- */
+$('toggle').onclick=()=>{
+  if(!ready)return;
+  if(player.getPlayerState()===1)player.pauseVideo();
+  else{autoPaused=false;reminded=false;lastEat=performance.now();player.playVideo()}
+};
+$('ate').onclick=()=>{if(ready)ate('大人確認有在吃')};
+$('watch').onclick=()=>{
+  watching=!watching;$('watch').textContent=watching?'關閉偵測':'開啟偵測';
+  lastEat=performance.now();reminded=false;chew.reset();
+  if(!watching&&autoPaused){autoPaused=false;player.playVideo()}
+};
+function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null}
+$('end').onclick=()=>{
+  running=false;ready=false;stopCam();
+  if(player){player.destroy();player=null}
+  $('stage').innerHTML='<div id="player"></div>';
+  if(lock){lock.release().catch(()=>{});lock=null}
+  $('play').hidden=true;$('setup').hidden=false;
+  speak('吃飽了，好棒');
+};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){keepAwake();$('cam').play().catch(()=>{})}});
+</script>
+</body>
+</html>
